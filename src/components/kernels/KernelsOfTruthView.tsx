@@ -98,6 +98,8 @@ interface Props {
   onLaunchMasteryCapability?: (cap: QuantumMasteryCapability, target: MasteryLaunchTarget) => void;
   /** Kernel to scroll to and expand (from the discovery moment). */
   focusKernelId?: string | null;
+  /** When embedded inside the unified Knowledge page, use natural full-width layout. */
+  embeddedInKnowledgeHub?: boolean;
 }
 
 type ArenaStage = 'bounties' | 'mastery' | 'runs';
@@ -1684,17 +1686,28 @@ export const KernelsOfTruthView: React.FC<Props> = ({
   onLoadRegime,
   onLaunchMasteryCapability,
   focusKernelId,
+  embeddedInKnowledgeHub = false,
 }) => {
   const [kernels, setKernels] = useState<PublicKernel[] | null>(null);
   const [mine, setMine] = useState<Set<string>>(new Set());
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Knowledge Studio shell state (right dock collapsed by default so main stage stays wide)
+  // Knowledge Studio shell state (rails collapsed by default when embedded so arena gets full width)
   const [stage, setStage] = useState<ArenaStage>('bounties');
   const [indexMode, setIndexMode] = useState<IndexMode>('bounties');
+  const [leftIndexOpen, setLeftIndexOpen] = useState(!embeddedInKnowledgeHub);
   const [mobileIndexOpen, setMobileIndexOpen] = useState(false);
   const [rightDockOpen, setRightDockOpen] = useState(false);
   const [mobileDockOpen, setMobileDockOpen] = useState(false);
+
+  useEffect(() => {
+    if (!rightDockOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRightDockOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [rightDockOpen]);
 
   // Filter / sort / view state
   const [filter, setFilter] = useState<Filter>('all');
@@ -2167,29 +2180,53 @@ export const KernelsOfTruthView: React.FC<Props> = ({
   // --- Full Knowledge Studio Responsive Workspace -----------------------------------------------
 
   return (
-    <div className="flex h-full min-h-0 md:h-[calc(100vh-58px)] w-full min-w-0 flex-col overflow-hidden text-[#F4F5F7]">
+    <div
+      className={
+        embeddedInKnowledgeHub
+          ? 'flex w-full min-w-0 flex-col text-[#F4F5F7]'
+          : 'flex h-full min-h-0 md:h-[calc(100vh-58px)] w-full min-w-0 flex-col overflow-hidden text-[#F4F5F7]'
+      }
+    >
       {/* Unified Top Studio Header */}
-      <div className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-white/[0.08] bg-[#12141B] px-2.5 py-1.5 sm:px-4 sm:py-2">
+      <div
+        className={
+          embeddedInKnowledgeHub
+            ? 'flex shrink-0 flex-wrap items-center justify-between gap-2 pb-3'
+            : 'flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-white/[0.08] bg-[#12141B] px-2.5 py-1.5 sm:px-4 sm:py-2'
+        }
+      >
         <div className="flex min-w-0 flex-1 sm:flex-none items-center gap-1.5 sm:gap-2">
           <button
             type="button"
-            onClick={() => setMobileIndexOpen(true)}
-            className="flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-xs font-medium text-[#D4D6DF] whitespace-nowrap shrink-0 hover:text-white xl:hidden"
-            aria-label="Open Kernels index"
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                setMobileIndexOpen(true);
+              } else {
+                setLeftIndexOpen((v) => !v);
+              }
+            }}
+            aria-expanded={leftIndexOpen}
+            className={`flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+              leftIndexOpen
+                ? 'border-[#ff4d00]/45 bg-[#1D212B] text-white'
+                : 'border-white/[0.08] bg-[#13151A] text-[#C8CDD8] hover:border-white/[0.18] hover:text-white'
+            }`}
+            aria-label="Toggle Kernels index"
           >
             <PanelLeftOpen className="h-3.5 w-3.5 text-[#ff6e30]" />
-            <span className="hidden sm:inline">Index</span>
+            <span>Index</span>
+            <span className="font-mono text-[10.5px] tabular-nums text-[#8E93A4]">{ks.length}</span>
           </button>
 
           {/* Single-row Arena Stage Switcher */}
           <div
             role="tablist"
             aria-label="Kernels of Truth sections"
-            className="no-scrollbar flex min-w-0 flex-1 sm:flex-none items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5"
+            className="no-scrollbar flex min-w-0 flex-1 sm:flex-none items-center gap-0.5 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0E1016] p-0.5"
           >
             {(
               [
-                { id: 'bounties', label: `Arena & Bounties (${ks.length})`, short: `Bounties (${ks.length})`, icon: Trophy },
+                { id: 'bounties', label: `Bounties (${ks.length})`, short: `Bounties`, icon: Trophy },
                 { id: 'mastery', label: 'Mastery 100', short: 'Mastery', icon: Compass },
                 { id: 'runs', label: `Run Bench (${candidates.length})`, short: 'Runs', icon: Crosshair },
               ] as const
@@ -2203,9 +2240,9 @@ export const KernelsOfTruthView: React.FC<Props> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setStage(item.id)}
-                  className={`flex h-8 items-center gap-1 sm:gap-1.5 rounded-md px-2 sm:px-2.5 text-[11.5px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`flex h-7 items-center gap-1 sm:gap-1.5 rounded-[7px] px-2.5 text-[11.5px] sm:text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-[#1F232E] text-white'
+                      ? 'bg-[#1D212B] text-white'
                       : 'text-[#8E94A4] hover:bg-white/[0.04] hover:text-white'
                   }`}
                 >
@@ -2218,7 +2255,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <div className="hidden lg:flex items-center gap-2 font-mono text-[11px] text-[#8C919F] tabular-nums whitespace-nowrap">
             <span className="text-[#ff6e30]" title="Held in escrow, paid to the solver">{formatUsdShort(counts.pool)} funded</span>
             {counts.pledged > 0 && (
@@ -2234,7 +2271,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => offer()}
-            className="inline-flex h-9 items-center gap-1 rounded-lg bg-[#ff4d00] px-2.5 sm:px-3 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#ff621f]"
+            className="wb-orange-cta inline-flex h-8 items-center gap-1 rounded-[8px] px-3 text-[12px] font-semibold text-white whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Offer Problem</span>
@@ -2244,23 +2281,23 @@ export const KernelsOfTruthView: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => {
-              if (window.innerWidth < 1280) {
+              if (window.innerWidth < 1024) {
                 setMobileDockOpen(true);
               } else {
                 setRightDockOpen((v) => !v);
               }
             }}
-            className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors ${
               rightDockOpen
-                ? 'border-[#ff4d00]/45 bg-[#1F232E] text-white'
-                : 'border-white/[0.09] bg-[#181B24] text-[#D4D6DF] hover:text-white'
+                ? 'border-[#ff4d00]/45 bg-[#1D212B] text-white'
+                : 'border-white/[0.08] bg-[#13151A] text-[#C8CDD8] hover:border-white/[0.18] hover:text-white'
             }`}
             title="Toggle Run Bench Dock"
           >
             {rightDockOpen ? (
-              <PanelRightClose className="h-3.5 w-3.5" />
+              <PanelRightClose className="h-3.5 w-3.5 text-[#ff6e30]" />
             ) : (
-              <PanelRightOpen className="h-3.5 w-3.5" />
+              <PanelRightOpen className="h-3.5 w-3.5 text-[#ff6e30]" />
             )}
             <span className="hidden sm:inline">Run Bench</span>
           </button>
@@ -2268,11 +2305,25 @@ export const KernelsOfTruthView: React.FC<Props> = ({
       </div>
 
       {/* Responsive Workspace Shell */}
-      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        {/* Desktop Left Studio Index Rail */}
-        <aside className="hidden xl:flex w-[248px] shrink-0 flex-col border-r border-white/[0.08]">
-          {renderIndexRail(false)}
-        </aside>
+      <div
+        className={
+          embeddedInKnowledgeHub
+            ? 'relative flex min-w-0 items-start gap-4'
+            : 'relative flex min-h-0 min-w-0 flex-1 overflow-hidden'
+        }
+      >
+        {/* Desktop Collapsible Left Index Rail */}
+        {leftIndexOpen && (
+          <aside
+            className={
+              embeddedInKnowledgeHub
+                ? 'hidden lg:flex w-[252px] shrink-0 flex-col overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#13151A] sticky top-16 max-h-[calc(100vh-110px)]'
+                : 'hidden xl:flex w-[248px] shrink-0 flex-col border-r border-white/[0.08]'
+            }
+          >
+            {renderIndexRail(false)}
+          </aside>
+        )}
 
         {/* Mobile Left Index Sheet */}
         <MobileBottomSheet
@@ -2288,14 +2339,16 @@ export const KernelsOfTruthView: React.FC<Props> = ({
         </MobileBottomSheet>
 
         {/* Center Main Stage Canvas */}
-        <div className="min-w-0 flex-1 overflow-y-auto px-3 pt-2.5 pb-24 sm:px-5 sm:py-4 lg:px-6">
-          <div className="mx-auto w-full max-w-5xl space-y-3 sm:space-y-5">
-            {/* Compact Knowledge-Studio Overview Header Strip */}
-            <header className="relative overflow-hidden rounded-2xl border border-white/[0.09] bg-gradient-to-br from-[#171A24]/95 via-[#13151D] to-[#111319] p-3.5 sm:p-5">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-14 -top-14 h-36 w-36 rounded-full bg-[#ff4d00]/12 blur-2xl"
-              />
+        <div
+          className={
+            embeddedInKnowledgeHub
+              ? 'min-w-0 flex-1 pb-8'
+              : 'min-w-0 flex-1 overflow-y-auto px-3 pt-2.5 pb-24 sm:px-5 sm:py-4 lg:px-6'
+          }
+        >
+          <div className="w-full space-y-4">
+            {/* Clean Obsidian-Navy Overview Header */}
+            <header className="rounded-[14px] border border-white/[0.08] bg-[#13151A] p-4 sm:p-5">
               <div className="relative flex flex-col gap-3 sm:gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="min-w-0 max-w-xl">
                   <div className="flex items-center justify-between gap-2">
@@ -2597,11 +2650,21 @@ export const KernelsOfTruthView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Desktop Right Dock (Collapsed by default; Run Bench & Claim Keys on demand) */}
+        {/* Desktop Slide-Over Run Bench & Claim Keys Drawer (never crushes arena) */}
         {rightDockOpen && (
-          <aside className="hidden lg:flex w-[300px] shrink-0 flex-col border-l border-white/[0.08]">
-            {renderRightDock(false)}
-          </aside>
+          <div className="hidden lg:block">
+            <div
+              className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]"
+              aria-hidden="true"
+              onClick={() => setRightDockOpen(false)}
+            />
+            <aside
+              aria-label="Run Bench and Claim Keys"
+              className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[360px] flex-col border-l border-white/[0.1] bg-[#12141B] shadow-2xl"
+            >
+              {renderRightDock(false)}
+            </aside>
+          </div>
         )}
 
         {/* Mobile/Tablet Right Dock Bottom Sheet */}

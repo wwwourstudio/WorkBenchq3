@@ -14,13 +14,10 @@ import {
   Cpu,
   Download,
   ExternalLink,
-  FilePlus2,
   FileText,
-  GitBranch,
-  Globe,
-  List,
   Loader2,
   MessageSquare,
+  PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
@@ -30,8 +27,6 @@ import {
   RefreshCw,
   Search,
   Send,
-  Shield,
-  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -147,7 +142,6 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { WikiAgentArmyPanel } from './WikiAgentArmyPanel';
 import { MobileBottomSheet } from './mobile/MobilePrimitives';
 import { QuantumHeroHeader } from './QuantumHeroHeader';
-import { StudioExpandableGuide } from './StudioExpandableGuide';
 
 import { verificationLabel } from '../lib/verificationLabel';
 import { formatTimeAgo } from '../lib/format.ts';
@@ -182,6 +176,7 @@ export interface KnowledgeStudioViewProps {
   onSendGroundedChat: (prompt: string, attachments: ChatKnowledgeAttachment[]) => Promise<void>;
   onStopChatStreaming: () => void;
   onOpenChatWithAttachment: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
+  embeddedInKnowledgeHub?: boolean;
 }
 
 const MAX_AUTO_PAPERS = 80;
@@ -256,6 +251,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   onSendGroundedChat,
   onStopChatStreaming,
   onOpenChatWithAttachment,
+  embeddedInKnowledgeHub = false,
 }) => {
   const research = useKnowledgeResearchSnapshot();
   const stage: KnowledgeStudioStage =
@@ -268,20 +264,34 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       ? rawStage
       : 'article';
 
-  // Left Unified Library Rail state
+  // Left Unified Library Rail state (open by default only on Wiki reader; collapsed on tool stages for full-width space)
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'wiki' | 'report'>('all');
   const [indexMode, setIndexMode] = useState<'library' | 'qa' | 'graph'>('library');
   const [searchQuery, setSearchQuery] = useState('');
   const [domainFilter, setDomainFilter] = useState<WikiDomainId | 'all'>('all');
   const [sortMode, setSortMode] = useState<WikiSortMode>('newest');
+  const [leftRailOpen, setLeftRailOpen] = useState<boolean>(() => stage === 'article');
   const [mobileLibraryOpen, setMobileLibraryOpen] = useState(false);
 
-  // Right Docked Copilot & Inspector state
-  const [rightDockOpen, setRightDockOpen] = useState(true);
+  // Auto-open library when switching to Wiki reader, collapse on wide tool canvases so they breathe at 100% width
+  useEffect(() => {
+    setLeftRailOpen(stage === 'article');
+  }, [stage]);
+
+  // Right Copilot & Inspector Drawer state (closed by default so every tool gets full width)
+  const [rightDockOpen, setRightDockOpen] = useState(false);
   const [mobileDockOpen, setMobileDockOpen] = useState(false);
-  const [isXlDesktop, setIsXlDesktop] = useState<boolean>(() =>
+  const [isXlDesktop] = useState<boolean>(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 1280,
   );
+  useEffect(() => {
+    if (!rightDockOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRightDockOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [rightDockOpen]);
   const [rightTab, setRightTab] = useState<'copilot' | 'inspector'>('copilot');
   const [copilotMode, setCopilotMode] = useState<'studio_chat' | 'followup' | 'local_q15'>('studio_chat');
   const [copilotInput, setCopilotInput] = useState('');
@@ -2466,105 +2476,157 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     );
   };
 
-  const isCopilotActive = isXlDesktop ? rightDockOpen : mobileDockOpen;
+  const isCopilotActive = rightDockOpen || mobileDockOpen;
 
   return (
-    <div className="flex h-full min-h-0 md:h-[calc(100vh-48px)] w-full min-w-0 flex-col overflow-hidden text-[#F4F5F7]">
-      {/* Compact Single-Row Knowledge Studio Stage Bar */}
-      <div className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-white/[0.08] bg-[#13151A]/95 px-2.5 py-1 sm:px-4 sm:py-1.5">
-        <div className="flex min-w-0 flex-1 sm:flex-none items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => setMobileLibraryOpen(true)}
-            className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#181B23] px-2.5 text-xs font-medium text-[#D4D6DF] whitespace-nowrap shrink-0 hover:text-white xl:hidden"
-            aria-label="Open Knowledge Studio index"
-          >
-            <PanelLeftOpen className="h-3.5 w-3.5 text-[#ff6e30]" />
-            <span className="hidden sm:inline">Index</span>
-          </button>
-
-          {/* Single-row Stage Switcher */}
-          <div
-            role="tablist"
-            aria-label="Knowledge Studio stages"
-            className="no-scrollbar flex min-w-0 flex-1 sm:flex-none items-center gap-0.5 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0E1016]/95 p-0.5"
-          >
-            {(
-              [
-                { id: 'research', label: 'Research', icon: Compass },
-                { id: 'article', label: 'Wiki', icon: BookOpen },
-                { id: 'compiler', label: 'Lean', icon: Wrench },
-                { id: 'army', label: 'Army', icon: Swords },
-                { id: 'chip', label: 'Chip', icon: Cpu },
-                { id: 'rna', label: 'RNA', icon: FlaskConical },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = stage === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onChangeStage(item.id)}
-                  className={`flex h-8 sm:h-7 items-center gap-1 sm:gap-1.5 rounded-[7px] px-2 sm:px-2.5 text-[11.5px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                    active
-                      ? 'bg-[#1F232E] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                      : 'text-[#8E93A4] hover:bg-white/[0.05] hover:text-white'
-                  }`}
-                >
-                  <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#ff6e30]' : ''}`} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <div className="hidden lg:flex items-center gap-2 font-mono text-[11px] text-[#8E93A4] tabular-nums whitespace-nowrap">
-            <span className="text-[#ff6e30]">Gen {fabric.generation}</span>
-          </div>
-
+    <div
+      className={
+        embeddedInKnowledgeHub
+          ? 'flex w-full min-w-0 flex-col text-[#F4F5F7]'
+          : 'flex h-full min-h-0 md:h-[calc(100vh-48px)] w-full min-w-0 flex-col overflow-hidden text-[#F4F5F7]'
+      }
+    >
+      {/* Compact Contextual Utility Strip (no duplicate stage tabs when embedded in unified Knowledge page) */}
+      <div
+        className={
+          embeddedInKnowledgeHub
+            ? 'flex shrink-0 flex-wrap items-center justify-between gap-2 pb-3'
+            : 'flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-white/[0.08] bg-[#13151A]/95 px-2.5 py-1 sm:px-4 sm:py-1.5'
+        }
+      >
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={() => {
-              if (!isXlDesktop) {
+              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                setMobileLibraryOpen(true);
+              } else {
+                setLeftRailOpen((v) => !v);
+              }
+            }}
+            aria-expanded={leftRailOpen}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+              leftRailOpen
+                ? 'border-[#ff4d00]/45 bg-[#1D212B] text-white'
+                : 'border-white/[0.08] bg-[#13151A] text-[#C8CDD8] hover:border-white/[0.18] hover:text-white'
+            }`}
+            aria-label="Toggle Knowledge Library index"
+          >
+            {leftRailOpen ? (
+              <PanelLeftClose className="h-3.5 w-3.5 text-[#ff6e30]" />
+            ) : (
+              <PanelLeftOpen className="h-3.5 w-3.5 text-[#ff6e30]" />
+            )}
+            <span>Library</span>
+            <span className="font-mono text-[10.5px] tabular-nums text-[#8E93A4]">
+              {papers.length}
+            </span>
+          </button>
+
+          {!embeddedInKnowledgeHub && (
+            <div
+              role="tablist"
+              aria-label="Knowledge Studio stages"
+              className="no-scrollbar flex min-w-0 flex-1 sm:flex-none items-center gap-0.5 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0E1016]/95 p-0.5"
+            >
+              {(
+                [
+                  { id: 'research', label: 'Research', icon: Compass },
+                  { id: 'article', label: 'Wiki', icon: BookOpen },
+                  { id: 'compiler', label: 'Lean', icon: Wrench },
+                  { id: 'army', label: 'Army', icon: Swords },
+                  { id: 'chip', label: 'Chip', icon: Cpu },
+                  { id: 'rna', label: 'RNA', icon: FlaskConical },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = stage === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => onChangeStage(item.id)}
+                    className={`flex h-8 sm:h-7 items-center gap-1 sm:gap-1.5 rounded-[7px] px-2 sm:px-2.5 text-[11.5px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      active
+                        ? 'bg-[#1F232E] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                        : 'text-[#8E93A4] hover:bg-white/[0.05] hover:text-white'
+                    }`}
+                  >
+                    <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#ff6e30]' : ''}`} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {embeddedInKnowledgeHub && activePaper && stage === 'article' && (
+            <span className="hidden md:inline truncate max-w-[380px] font-mono text-[11px] text-[#8E93A4]">
+              {activePaper.title}
+            </span>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="hidden sm:inline font-mono text-[11px] text-[#8E93A4] tabular-nums whitespace-nowrap">
+            JEPA Gen {fabric.generation}
+          </span>
+
+          <button
+            type="button"
+            aria-expanded={isCopilotActive}
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
                 setMobileDockOpen((v) => !v);
               } else {
                 setRightDockOpen((v) => !v);
               }
             }}
-            className={`flex h-8 sm:h-7 items-center gap-1.5 rounded-[8px] border px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-              rightDockOpen
-                ? 'border-[#ff4d00]/45 bg-[#1F232E] text-white'
-                : 'border-white/[0.1] bg-[#181B23] text-[#D4D6DF] hover:text-white'
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+              isCopilotActive
+                ? 'border-[#ff4d00]/50 bg-[#1D212B] text-white'
+                : 'border-white/[0.08] bg-[#13151A] text-[#C8CDD8] hover:border-white/[0.18] hover:text-white'
             }`}
-            title="Toggle Copilot & Inspector panel"
+            title="Open Grounded Copilot & Inspector"
           >
             {isCopilotActive ? (
-              <PanelRightClose className="h-3.5 w-3.5" />
+              <PanelRightClose className="h-3.5 w-3.5 text-[#ff6e30]" />
             ) : (
-              <PanelRightOpen className="h-3.5 w-3.5" />
+              <PanelRightOpen className="h-3.5 w-3.5 text-[#ff6e30]" />
             )}
-            <span className="hidden sm:inline">Copilot</span>
+            <span>Copilot &amp; Inspector</span>
           </button>
         </div>
       </div>
 
-      {/* 3-Pane Studio Body */}
-      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        {/* Desktop Left Studio Index Rail */}
-        <aside className="hidden xl:flex w-[264px] 2xl:w-[292px] shrink-0 flex-col border-r border-white/[0.08]">
-          {renderLibraryPane(false)}
-        </aside>
+      {/* Spacious Workspace Body */}
+      <div
+        className={
+          embeddedInKnowledgeHub
+            ? 'relative flex min-w-0 items-start gap-4'
+            : 'relative flex min-h-0 min-w-0 flex-1 overflow-hidden'
+        }
+      >
+        {/* Desktop Collapsible Library Index Rail */}
+        {leftRailOpen && (
+          <aside
+            className={
+              embeddedInKnowledgeHub
+                ? 'hidden lg:flex w-[264px] shrink-0 flex-col overflow-hidden rounded-[14px] border border-white/[0.08] bg-[#13151A] sticky top-16 max-h-[calc(100vh-110px)]'
+                : 'hidden lg:flex w-[264px] 2xl:w-[292px] shrink-0 flex-col border-r border-white/[0.08]'
+            }
+          >
+            {renderLibraryPane(false)}
+          </aside>
+        )}
 
         {/* Mobile/Tablet Left Studio Index Bottom Sheet */}
         <MobileBottomSheet
           open={mobileLibraryOpen}
           onClose={() => setMobileLibraryOpen(false)}
-          title="Studio Library"
+          title="Knowledge Library"
           subtitle={`${papers.length} verified · ${savedReports.length} reports`}
           maxHeightClass="max-h-[85dvh]"
         >
@@ -2573,21 +2635,23 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           </div>
         </MobileBottomSheet>
 
-        {/* Center Main Stage Canvas */}
-        <div className="min-w-0 flex-1 overflow-y-auto px-3 pt-2.5 pb-24 sm:px-5 sm:py-4 lg:px-6">
+        {/* Center Main Stage Canvas (Full width, zero squeeze) */}
+        <div
+          className={
+            embeddedInKnowledgeHub
+              ? 'min-w-0 flex-1 pb-8'
+              : 'min-w-0 flex-1 overflow-y-auto px-3 pt-2.5 pb-24 sm:px-5 sm:py-4 lg:px-6'
+          }
+        >
           <div key={stage} className="wb-studio-stage-enter">
           {/* STAGE 1: DEEP RESEARCH */}
           {stage === 'research' && (
-            <div className="mx-auto w-full max-w-5xl space-y-4">
-              {/* Bold Editorial Glassmorphic Hero Header */}
+            <div className="w-full space-y-4">
               <QuantumHeroHeader
                 accent="copper"
                 meta={
                   <>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-white">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00]" aria-hidden="true" />
-                      JEPA Gen #{fabric.generation}
-                    </span>
+                    <span className="font-mono text-white">JEPA Gen #{fabric.generation}</span>
                     <span aria-hidden="true" className="text-white/20">·</span>
                     <span className="font-mono text-[#D6DAE6]">
                       {savedReports.length} saved report{savedReports.length === 1 ? '' : 's'}
@@ -2598,7 +2662,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     </span>
                   </>
                 }
-                title="Research"
+                title="Deep Research"
                 subtitle="Investigate hard technical questions with JEPA priors and certify into Lean-verified Wiki articles."
                 actions={
                   <>
@@ -2635,56 +2699,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       </button>
                     )}
                   </>
-                }
-              />
-
-              {/* Compact Glassmorphic Expandable Workflow Guide */}
-              <StudioExpandableGuide
-                storageKey="wb_guide_ks_research_v1"
-                title="How to use Deep Research"
-                subtitle="4-step synthesis, JEPA pre-flight & starter prompts"
-                icon={<Compass className="h-3.5 w-3.5" />}
-                steps={[
-                  {
-                    step: '01',
-                    title: 'Pose Question',
-                    summary: 'Describe a hardware, QEC, math, or proof problem to investigate.',
-                    accentClass: 'text-[#ff6e30]',
-                  },
-                  {
-                    step: '02',
-                    title: 'JEPA Pre-Flight',
-                    summary: 'Zero-token latent scan pulls verified Wiki priors and OOD gain.',
-                    accentClass: 'text-amber-300',
-                  },
-                  {
-                    step: '03',
-                    title: 'Follow-Up & Cite',
-                    summary: 'Drill deeper inline or attach findings straight into Studio Chat.',
-                    accentClass: 'text-emerald-400',
-                  },
-                  {
-                    step: '04',
-                    title: 'Certify to Wiki',
-                    summary: 'Compile extracted claims through Tier-1 Lean 4 into Verified Wiki.',
-                    accentClass: 'text-[#C4CCE0]',
-                    onClick: () => onChangeStage('article'),
-                  },
-                ]}
-                footer={
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[10.5px] text-[#8E95A6] mr-1">Starter Prompts:</span>
-                    {KNOWLEDGE_RESEARCH_PRESETS.slice(0, 3).map((preset) => (
-                      <button
-                        key={preset.title}
-                        type="button"
-                        onClick={() => void handleRunDeepResearch(preset.prompt)}
-                        className="rounded-md border border-white/[0.09] bg-[#0D1017]/80 px-2.5 py-1 text-[11px] font-medium text-[#D6DAE6] transition-colors hover:border-[#ff4d00]/50 hover:text-white"
-                      >
-                        {preset.title}
-                      </button>
-                    ))}
-                  </div>
                 }
               />
 
@@ -3227,19 +3241,17 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
           {/* STAGE 2: VERIFIED WIKI ARTICLE READER */}
           {stage === 'article' && (
-            <div className="mx-auto w-full max-w-5xl space-y-4">
+            <div className="w-full space-y-4">
               {activePaper ? (
                 <>
-                  {/* Bold Editorial Glassmorphic Article Hero Header */}
                   <QuantumHeroHeader
                     accent="emerald"
                     meta={
                       <>
                         <span
-                          className="inline-flex items-center gap-1.5 font-mono text-emerald-400"
+                          className="font-mono text-emerald-400"
                           title={verificationLabel(activePaper.compilerMode).detail}
                         >
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                           {verificationLabel(activePaper.compilerMode).short}
                         </span>
                         <span aria-hidden="true" className="text-white/20">·</span>
@@ -3443,49 +3455,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         </div>
                       </div>
                     }
-                  />
-
-                  {/* Compact Glassmorphic Expandable Wiki Workflow Guide */}
-                  <StudioExpandableGuide
-                    storageKey="wb_guide_ks_wiki_v1"
-                    title="Verified Wiki & Cross-Lab Routing"
-                    subtitle="Inspect Lean 4 proofs, harden theorems & export to hardware"
-                    icon={<BookOpen className="h-3.5 w-3.5" />}
-                    steps={[
-                      {
-                        step: '01',
-                        title: 'Audit Proof',
-                        summary: 'Expand the Lean 4 theorem & non-vacuity witness or edit in Lean Studio.',
-                        accentClass: 'text-[#ff6e30]',
-                        onClick: () => setShowProofCode(true),
-                      },
-                      {
-                        step: '02',
-                        title: 'Stress-Test',
-                        summary: 'Seed a follow-up Deep Research study directly from this theorem.',
-                        accentClass: 'text-amber-300',
-                        onClick: () => {
-                          knowledgeResearchStore.resetForNewResearch(
-                            `Investigate extensions, hardware benchmarks, and adversarial bounds for: ${activePaper.title} (${activePaper.theoremName})`,
-                          );
-                          onChangeStage('research');
-                        },
-                      },
-                      {
-                        step: '03',
-                        title: 'Harden w/ Army',
-                        summary: 'Queue a 0-token Agent Army campaign to eliminate gaps & contradictions.',
-                        accentClass: 'text-emerald-400',
-                        onClick: () => handleHardenPaper(activePaper),
-                      },
-                      {
-                        step: '04',
-                        title: 'Compile QASM',
-                        summary: 'Synthesize an OpenQASM 3.0 benchmark and jump to the QPU Compiler.',
-                        accentClass: 'text-[#C4CCE0]',
-                        onClick: () => handleSendPaperToCompiler(activePaper),
-                      },
-                    ]}
                   />
 
                   {activePaperStale && (
@@ -3834,16 +3803,12 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
           {/* STAGE 3: LEAN 4 COMPILER & SELF-REPAIR STUDIO */}
           {stage === 'compiler' && (
-            <div className="mx-auto w-full max-w-5xl space-y-4">
-              {/* Bold Editorial Glassmorphic Hero Header */}
+            <div className="w-full space-y-4">
               <QuantumHeroHeader
                 accent="copper"
                 meta={
                   <>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-white">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00]" aria-hidden="true" />
-                      Tier-1 Pure Lean 4 Core
-                    </span>
+                    <span className="font-mono text-white">Tier-1 Pure Lean 4 Core</span>
                     <span aria-hidden="true" className="text-white/20">·</span>
                     <span className="font-mono text-emerald-400">Zero-sorry gate</span>
                     <span aria-hidden="true" className="text-white/20">·</span>
@@ -3927,62 +3892,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     </button>
                   </div>
                 }
-              />
-
-              {/* Compact Glassmorphic Expandable Workflow Guide */}
-              <StudioExpandableGuide
-                storageKey="wb_guide_ks_lean_v1"
-                title="How to use Lean 4 Studio"
-                subtitle="CEGIS auto-repair, non-vacuity witnesses & quarantine gate"
-                icon={<Wrench className="h-3.5 w-3.5" />}
-                steps={[
-                  {
-                    step: '01',
-                    title: 'Seed Theorem',
-                    summary: 'Write Lean 4 directly or auto-draft the highest-priority JEPA gap.',
-                    accentClass: 'text-[#ff6e30]',
-                    onClick: () => {
-                      const draft = matchJepaLeanDraftSuggestion({ papers, knowledgeGraph, envelope });
-                      setStudioTitle(draft.title);
-                      setStudioDomain(draft.domain);
-                      setStudioLeanSource(draft.leanSource);
-                      setStudioWitnessSource('');
-                      setStudioResult(null);
-                      onShowToast(`JEPA Gap Auto-Draft: ${draft.reason}`);
-                    },
-                  },
-                  {
-                    step: '02',
-                    title: 'CEGIS Repair',
-                    summary: 'Broken tactics and missing witnesses are iteratively repaired.',
-                    accentClass: 'text-amber-300',
-                    onClick: () => {
-                      setStudioTitle('Auto-Repaired Q15 Envelope Bound Certification');
-                      setStudioLeanSource(BROKEN_REPAIRABLE_LEAN);
-                      setStudioWitnessSource('');
-                      setStudioResult(null);
-                    },
-                  },
-                  {
-                    step: '03',
-                    title: 'Quarantine Probe',
-                    summary: 'Unsound statements or sorry placeholders are strictly rejected.',
-                    accentClass: 'text-emerald-400',
-                    onClick: () => {
-                      setStudioTitle('Unsound Contradiction Quarantine Probe');
-                      setStudioLeanSource(UNSOUND_QUARANTINE_LEAN);
-                      setStudioWitnessSource('');
-                      setStudioResult(null);
-                    },
-                  },
-                  {
-                    step: '04',
-                    title: 'Teach & Publish',
-                    summary: 'Passing proofs distill into JEPA Q15 weights and enter Verified Wiki.',
-                    accentClass: 'text-[#C4CCE0]',
-                    onClick: () => onChangeStage('article'),
-                  },
-                ]}
               />
 
               <div className="wb-studio-panel p-5 space-y-4">
@@ -4109,16 +4018,12 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
           {/* STAGE 4: AGI AGENT ARMY */}
           {stage === 'army' && (
-            <div className="mx-auto max-w-6xl space-y-4">
-              {/* Bold Editorial Glassmorphic Hero Header */}
+            <div className="w-full space-y-4">
               <QuantumHeroHeader
                 accent="copper"
                 meta={
                   <>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-white">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00]" aria-hidden="true" />
-                      {army.totalUnitsDeployed} Units Deployed
-                    </span>
+                    <span className="font-mono text-white">{army.totalUnitsDeployed} Units Deployed</span>
                     <span aria-hidden="true" className="text-white/20">·</span>
                     <span className="font-mono text-[#ff7a3d]">JEPA Gen #{fabric.generation}</span>
                     <span aria-hidden="true" className="text-white/20">·</span>
@@ -4173,47 +4078,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     </button>
                   </>
                 }
-              />
-
-              {/* Compact Glassmorphic Expandable Workflow Guide */}
-              <StudioExpandableGuide
-                storageKey="wb_guide_ks_army_v1"
-                title="How Agent Army Works"
-                subtitle="6-stage 0-token verification loop, constellation map & bounty queue"
-                icon={<Swords className="h-3.5 w-3.5" />}
-                steps={[
-                  {
-                    step: '01',
-                    title: 'Select Target',
-                    summary: 'Auto-pick the weakest Wiki domain, a JEPA contradiction, or custom topic.',
-                    accentClass: 'text-[#ff6e30]',
-                  },
-                  {
-                    step: '02',
-                    title: 'Draft & Verify',
-                    summary: 'Units draft Pure Lean 4 proofs and pass Tier-1 + Freivalds checks locally.',
-                    accentClass: 'text-amber-300',
-                    onClick: () =>
-                      void runMission({
-                        mode: 'weakest',
-                        domain: army.campaignFocus === 'auto_weakest' ? undefined : army.campaignFocus,
-                      }),
-                  },
-                  {
-                    step: '03',
-                    title: 'Pull Bounties',
-                    summary: 'Import live Kernels of Truth & Mastery 100 targets into the standing queue.',
-                    accentClass: 'text-emerald-400',
-                    onClick: () => void pullBountyMissions(),
-                  },
-                  {
-                    step: '04',
-                    title: 'Distill to JEPA',
-                    summary: 'Verified proofs update Q15 weights and publish straight into Verified Wiki.',
-                    accentClass: 'text-[#C4CCE0]',
-                    onClick: () => onChangeStage('article'),
-                  },
-                ]}
               />
 
               {/* Mission Control first, directly above the fold */}
@@ -4425,11 +4289,21 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           </div>
         </div>
 
-        {/* Desktop Collapsible Right Copilot & Inspector Dock */}
+        {/* Desktop On-Demand Slide-Over Copilot & Inspector Drawer (never crushes tool canvas) */}
         {rightDockOpen && (
-          <aside className="hidden xl:flex w-[296px] 2xl:w-[336px] shrink-0 flex-col border-l border-white/[0.08]">
-            {renderRightDockPane(false)}
-          </aside>
+          <div className="hidden lg:block">
+            <div
+              className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]"
+              aria-hidden="true"
+              onClick={() => setRightDockOpen(false)}
+            />
+            <aside
+              aria-label="Grounded Copilot and Inspector"
+              className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[390px] flex-col border-l border-white/[0.1] bg-[#12141B] shadow-2xl"
+            >
+              {renderRightDockPane(false)}
+            </aside>
+          </div>
         )}
 
         {/* Mobile/Tablet Right Copilot & Inspector Bottom Sheet */}

@@ -3,6 +3,7 @@ import { lazyWithReload } from '../lib/chunkReload.ts';
 
 import { LocalModelAnswer, LocalModelToggle } from './chat/LocalModelChatBits';
 import { ChatInlineExecutionCard } from './chat/ChatInlineExecutionCard';
+import { ChatJepaMeshQuoteCard } from './chat/ChatJepaMeshQuoteCard';
 import {
   ChatArtifactSplitPane,
   extractChatArtifact,
@@ -56,6 +57,7 @@ import {
   ComputeBackendKind,
   ConnectedQpuNode,
   CouplingRegime,
+  JepaMeshRecommendation,
   KnowledgeStudioStage,
   ModalityKind,
   NavTab,
@@ -220,6 +222,10 @@ interface ChatFirstViewProps {
     markdown: string;
     reportId?: string;
   }) => Promise<void>;
+  onDeployMeshSelection?: (
+    selectedIds: string[],
+    recommendation: JepaMeshRecommendation,
+  ) => Promise<void> | void;
 }
 
 const DEPTH_OPTIONS: Array<{
@@ -1024,6 +1030,10 @@ interface ChatMessageRowProps {
     reportId?: string;
   }) => Promise<void>;
   onOpenArtifactPane?: (artifact: ChatArtifactPayload) => void;
+  onDeployMeshSelection?: (
+    selectedIds: string[],
+    recommendation: JepaMeshRecommendation,
+  ) => Promise<void> | void;
 }
 
 /** While a reply streams, close a half-received ``` block so it renders as code, not raw backticks. */
@@ -1052,6 +1062,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
     onOpenKnowledgeStudio,
     onFormalizeToWiki,
     onOpenArtifactPane,
+    onDeployMeshSelection,
   }) => {
     const [formalizing, setFormalizing] = useState(false);
 
@@ -1224,6 +1235,18 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
                 onLoadQasmToComposer={onLoadQasmToComposer}
                 onNavigateTab={(tab) => onNavigateTab(tab as NavTab)}
                 onOpenArtifactPane={onOpenArtifactPane}
+              />
+            )}
+
+            {/* Automatic JEPA Mesh & Price-per-Shot Quote with One-Click Run */}
+            {!streaming && !msg.error && cleanMarkdown && (
+              <ChatJepaMeshQuoteCard
+                messageId={msg.id}
+                promptText={precedingUserPrompt ?? ''}
+                assistantMarkdown={cleanMarkdown}
+                onDeployMeshSelection={onDeployMeshSelection}
+                onOpenArtifactPane={onOpenArtifactPane}
+                onNavigateCompute={() => onNavigateTab('qpus')}
               />
             )}
 
@@ -1538,6 +1561,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   onRunInlineResearch,
   onOpenKnowledgeStudio,
   onFormalizeToWiki,
+  onDeployMeshSelection,
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -3497,6 +3521,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                         onOpenKnowledgeStudio={onOpenKnowledgeStudio}
                         onFormalizeToWiki={onFormalizeToWiki}
                         onOpenArtifactPane={handleOpenArtifactPane}
+                        onDeployMeshSelection={onDeployMeshSelection}
                       />
                     );
                   })}

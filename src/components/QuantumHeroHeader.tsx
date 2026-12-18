@@ -12,50 +12,9 @@ interface QuantumHeroHeaderProps {
   accent?: QuantumHeroAccent;
 }
 
-const ACCENT_STYLES: Record<
-  QuantumHeroAccent,
-  { primaryStyle: React.CSSProperties; secondaryStyle: React.CSSProperties; edgeGradient: string }
-> = {
-  copper: {
-    primaryStyle: {
-      background: 'radial-gradient(circle, rgba(255, 77, 0, 0.2) 0%, rgba(255, 110, 48, 0.06) 45%, transparent 72%)',
-    },
-    secondaryStyle: {
-      background: 'radial-gradient(circle, rgba(148, 158, 180, 0.11) 0%, transparent 70%)',
-    },
-    edgeGradient: 'from-transparent via-[#ff4d00]/55 to-transparent',
-  },
-  cyan: {
-    primaryStyle: {
-      background: 'radial-gradient(circle, rgba(164, 174, 196, 0.16) 0%, rgba(120, 130, 152, 0.04) 45%, transparent 72%)',
-    },
-    secondaryStyle: {
-      background: 'radial-gradient(circle, rgba(255, 77, 0, 0.15) 0%, transparent 70%)',
-    },
-    edgeGradient: 'from-transparent via-white/30 to-transparent',
-  },
-  emerald: {
-    primaryStyle: {
-      background: 'radial-gradient(circle, rgba(52, 211, 153, 0.16) 0%, transparent 70%)',
-    },
-    secondaryStyle: {
-      background: 'radial-gradient(circle, rgba(148, 158, 180, 0.1) 0%, transparent 70%)',
-    },
-    edgeGradient: 'from-transparent via-emerald-400/45 to-transparent',
-  },
-  slate: {
-    primaryStyle: {
-      background: 'radial-gradient(circle, rgba(148, 158, 180, 0.14) 0%, transparent 70%)',
-    },
-    secondaryStyle: {
-      background: 'radial-gradient(circle, rgba(255, 77, 0, 0.12) 0%, transparent 70%)',
-    },
-    edgeGradient: 'from-transparent via-white/25 to-transparent',
-  },
-};
-
 /**
- * Bold editorial glassmorphic hero header shared across Quantum Compute pages.
+ * Clean, calm obsidian-navy stage header shared across studio tools.
+ * Uses wrap-safe flex geometry so action buttons never crush the title column.
  */
 export const QuantumHeroHeader: React.FC<QuantumHeroHeaderProps> = ({
   meta,
@@ -64,74 +23,42 @@ export const QuantumHeroHeader: React.FC<QuantumHeroHeaderProps> = ({
   actions,
   footer,
   extra,
-  accent = 'copper',
 }) => {
-  const palette = ACCENT_STYLES[accent];
-
   return (
-    <header className="relative rounded-[14px] sm:rounded-[16px] border border-white/[0.085] bg-gradient-to-br from-[#181B23]/95 via-[#13151A]/96 to-[#101218]/98 px-3.5 py-3 backdrop-blur-xl shadow-[0_20px_52px_-34px_rgba(4,5,9,0.92),inset_0_1px_0_rgba(255,255,255,0.065)] sm:px-5 sm:py-4">
-      {/* Subtle precision grid, specular top hairline & ambient glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
-      >
-        <div
-          className="absolute inset-0 opacity-[0.12]"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px)',
-            backgroundSize: '36px 36px',
-            maskImage: 'radial-gradient(ellipse 85% 95% at 80% 0%, black 15%, transparent 80%)',
-          }}
-        />
-        <div
-          className={`absolute inset-x-10 top-0 h-px bg-gradient-to-r ${palette.edgeGradient}`}
-        />
-        <div
-          className="absolute -top-28 right-0 h-52 w-52 sm:h-64 sm:w-64 rounded-full blur-3xl"
-          style={palette.primaryStyle}
-        />
-        <div
-          className="absolute -bottom-32 -left-10 h-44 w-44 sm:h-56 sm:w-56 rounded-full blur-3xl"
-          style={palette.secondaryStyle}
-        />
-      </div>
-
-      <div className="relative z-10">
-        <div className="flex flex-col gap-2.5 sm:gap-3.5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0 space-y-1">
-            {meta && (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums text-[#8E93A4]">
-                {meta}
-              </div>
-            )}
-
-            <h1 className="font-display text-[18px] leading-[1.16] font-bold tracking-[-0.025em] text-white text-balance sm:text-[24px] sm:leading-[1.12]">
-              {title}
-            </h1>
-
-            {subtitle && (
-              <p className="max-w-2xl line-clamp-2 sm:line-clamp-none text-[12px] sm:text-[13px] leading-snug text-[#949AA9]">
-                {subtitle}
-              </p>
-            )}
-          </div>
-
-          {actions && (
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {actions}
+    <header className="rounded-[14px] border border-white/[0.08] bg-[#13151A] px-4 py-3.5 sm:px-5 sm:py-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="min-w-[220px] flex-1 space-y-1">
+          {meta && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] tabular-nums text-[#8E93A4]">
+              {meta}
             </div>
+          )}
+
+          <h2 className="font-display text-[18px] sm:text-[21px] leading-snug font-semibold tracking-tight text-white text-balance">
+            {title}
+          </h2>
+
+          {subtitle && (
+            <p className="max-w-2xl text-[12.5px] sm:text-[13px] leading-relaxed text-[#8E93A4]">
+              {subtitle}
+            </p>
           )}
         </div>
 
-        {footer && (
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 sm:mt-3.5 sm:gap-3 border-t border-white/[0.08] pt-2.5 sm:pt-3">
-            {footer}
+        {actions && (
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            {actions}
           </div>
         )}
-
-        {extra && <div className="mt-2.5 sm:mt-3">{extra}</div>}
       </div>
+
+      {footer && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.06] pt-3">
+          {footer}
+        </div>
+      )}
+
+      {extra && <div className="mt-3">{extra}</div>}
     </header>
   );
 };

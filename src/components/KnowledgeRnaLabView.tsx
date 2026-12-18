@@ -28,7 +28,6 @@ import {
   StatusPill,
 } from './neural/NeuralUi';
 import { QuantumHeroHeader } from './QuantumHeroHeader';
-import { StudioExpandableGuide } from './StudioExpandableGuide';
 import {
   assembleConstruct,
   cleanProtein,
@@ -339,13 +338,12 @@ export const KnowledgeRnaLabView: React.FC<KnowledgeRnaLabViewProps> = ({
   const proteinTooShort = protein.length < 8;
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="w-full space-y-4">
       <QuantumHeroHeader
         accent="emerald"
         meta={
           <>
-            <span className="inline-flex items-center gap-1.5 font-mono text-white">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+            <span className="font-mono text-white">
               {RNA_ORGANISM_META[organism].shortLabel} Codon Table
             </span>
             <span aria-hidden="true" className="text-white/20">·</span>
@@ -433,59 +431,6 @@ export const KnowledgeRnaLabView: React.FC<KnowledgeRnaLabViewProps> = ({
             </span>
           </>
         }
-      />
-
-      <StudioExpandableGuide
-        storageKey="wb_guide_ks_rna_v1"
-        title="How to use Synthetic RNA Lab"
-        subtitle="4-step mRNA engineering, folding & Wiki certification"
-        icon={<FlaskConical className="h-3.5 w-3.5" />}
-        steps={[
-          {
-            step: '01',
-            title: 'Load Sequence',
-            summary: 'Paste a protein or RNA/DNA string — or load the spike example.',
-            accentClass: 'text-[#ff6e30]',
-            onClick: () => {
-              if (inputMode === 'protein') setProteinInput(EXAMPLE_PROTEIN.slice(0, 180));
-              else setRnaInput(EXAMPLE_RNA);
-              setOptimized(null);
-            },
-          },
-          {
-            step: '02',
-            title: 'Optimize Codons',
-            summary: 'Match organism CAI, balance GC content, and strip restriction motifs.',
-            accentClass: 'text-amber-300',
-            onClick: () => {
-              if (!proteinTooShort) {
-                setOptimized(`opt_${Date.now()}`);
-                onShowToast('Codon-optimized against the selected organism');
-              }
-            },
-          },
-          {
-            step: '03',
-            title: 'Deep Research',
-            summary: 'Launch a grounded literature review seeded with this construct.',
-            accentClass: 'text-emerald-400',
-            onClick: () =>
-              onResearchConstruct(
-                `Evaluate translational efficiency, immunogenicity, and secondary-structure stability of mRNA construct "${designName}" (${construct.lengthNt} nt, CAI ${cai.toFixed(3)}, GC ${(gcContent(cds) * 100).toFixed(1)}%) for ${RNA_ORGANISM_META[organism].label}.`,
-              ),
-          },
-          {
-            step: '04',
-            title: 'Certify to Wiki',
-            summary: 'Seal the construct specification through the Tier-1 Lean verification gate.',
-            accentClass: 'text-[#C4CCE0]',
-            onClick: () => {
-              if (!certifying && !proteinTooShort) {
-                void onCertifyConstruct(designName.trim() || 'Untitled RNA construct', markdown);
-              }
-            },
-          },
-        ]}
       />
 
       <Panel>

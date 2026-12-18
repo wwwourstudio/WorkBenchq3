@@ -43,7 +43,6 @@ import type { JepaWorldModelState } from '../engine/jepaEngine';
 import type { GateEnvelope, WikiDomainId, WikiPaperDoc } from '../types/workbench';
 import { Button, Disclosure, Panel, PanelHeader, Segmented, SliderField, Stat, StatRow } from './neural/NeuralUi';
 import { QuantumHeroHeader } from './QuantumHeroHeader';
-import { StudioExpandableGuide } from './StudioExpandableGuide';
 import { jepaFunctionBus } from '../engine/jepaFunctionBus';
 import { liveSseClient } from '../engine/liveSseClient';
 
@@ -404,16 +403,12 @@ export const KnowledgeChipLabView: React.FC<KnowledgeChipLabViewProps> = ({
     : 'text-emerald-400';
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
-      {/* Bold Editorial Glassmorphic Hero Header */}
+    <div className="w-full space-y-4">
       <QuantumHeroHeader
         accent="copper"
         meta={
           <>
-            <span className="inline-flex items-center gap-1.5 font-mono text-white">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00]" aria-hidden="true" />
-              {archMeta.label}
-            </span>
+            <span className="font-mono text-white">{archMeta.label}</span>
             <span aria-hidden="true" className="text-white/20">·</span>
             <span className="font-mono text-[#D6DAE6]">
               {analysis.usableQubits}Q → {analysis.logicalQubits}L (d={analysis.effectiveCodeDistance})
@@ -493,58 +488,6 @@ export const KnowledgeChipLabView: React.FC<KnowledgeChipLabViewProps> = ({
                 </button>
               );
             })}
-          </div>
-        }
-      />
-
-      {/* Compact Glassmorphic Expandable Workflow Guide & Playbooks */}
-      <StudioExpandableGuide
-        storageKey="wb_guide_ks_chip_v1"
-        title="How to use Chip Design Lab"
-        subtitle="4-step floorplan workflow & JEPA research playbooks"
-        icon={<Cpu className="h-3.5 w-3.5" />}
-        steps={[
-          {
-            step: '01',
-            title: 'Select Topology',
-            summary: 'Pick a preset or tune lattice rows, couplers, and gate duration.',
-            accentClass: 'text-[#ff6e30]',
-          },
-          {
-            step: '02',
-            title: 'JEPA Auto-Tune',
-            summary: 'Eliminate ZZ collisions and recover cryogenic yield in one click.',
-            accentClass: 'text-amber-300',
-            onClick: handleRunJepaOptimize,
-          },
-          {
-            step: '03',
-            title: 'Inspect Heatmap',
-            summary: 'Switch between 2Q fidelity, crosstalk, thermal mW, and JEPA hotspots.',
-            accentClass: 'text-emerald-400',
-            onClick: () => setHeatmap((h) => (h === 'jepa_surprise' ? 'fidelity' : 'jepa_surprise')),
-          },
-          {
-            step: '04',
-            title: 'Export & Certify',
-            summary: 'Send OpenQASM 3.0 to Compiler or certify bounds into Verified Wiki.',
-            accentClass: 'text-[#C4CCE0]',
-            onClick: () => onCompileQasm(synthesizeChipOpenQasm(spec, analysis)),
-          },
-        ]}
-        footer={
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[10.5px] text-[#8E95A6] mr-1">Quick Playbooks:</span>
-            {CHIP_RESEARCH_PLAYBOOKS.slice(0, 3).map((pb) => (
-              <button
-                key={pb.id}
-                type="button"
-                onClick={() => handleApplyPlaybook(pb)}
-                className="rounded-md border border-white/[0.09] bg-[#0D1017]/80 px-2.5 py-1 text-[11px] font-medium text-[#D6DAE6] transition-colors hover:border-[#ff4d00]/50 hover:text-white"
-              >
-                {pb.title.split(' ').slice(0, 3).join(' ')}
-              </button>
-            ))}
           </div>
         }
       />

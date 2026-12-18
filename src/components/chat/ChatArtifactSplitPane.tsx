@@ -1,26 +1,32 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookmarkPlus,
   Check,
   Code2,
   Copy,
   Cpu,
-  Layers,
+  Network,
   Play,
   ShieldCheck,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { experimentDossierStore } from '../../engine/experimentDossierStore';
-import { jepaFunctionBus } from '../../engine/jepaFunctionBus';
 import { simulateQasmStatevector } from '../../engine/quantumSolver';
+import {
+  formatPricePerShot,
+  type ActiveJepaMeshQuote,
+  type MeshRunSummary,
+} from '../../store/activeJepaMeshStore';
 
 export interface ChatArtifactPayload {
   id: string;
-  kind: 'qasm' | 'lean';
+  kind: 'qasm' | 'lean' | 'mesh';
   title: string;
   code: string;
   markdown: string;
+  meshQuote?: ActiveJepaMeshQuote;
+  meshRun?: MeshRunSummary;
+  embeddedQasm?: string;
 }
 
 export function extractFirstQasmBlock(markdown: string): string | null {
@@ -96,23 +102,21 @@ interface ChatArtifactSplitPaneProps {
 export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React.memo(
   ({ artifact, onClose, onLoadQasmToComposer, onNavigateTab }) => {
     const [activeView, setActiveView] = useState<'preview' | 'code'>(
-      artifact.kind === 'qasm' ? 'preview' : 'code',
+      artifact.kind === 'lean' ? 'code' : 'preview',
     );
     const [runNonce, setRunNonce] = useState(0);
     const [copied, setCopied] = useState(false);
-    const [queuedBatch, setQueuedBatch] = useState(false);
     const [savedDossier, setSavedDossier] = useState(false);
-    const [mpcBusy, setMpcBusy] = useState(false);
-    const [mpcNote, setMpcNote] = useState<string | null>(null);
+
+    const qasmToSim = artifact.kind === 'qasm' ? artifact.code : artifact.embeddedQasm ?? null;
 
     const simComputation = useMemo(() => {
-      if (artifact.kind !== 'qasm') return { summary: null, error: null };
-      // Reference runNonce so explicit re-runs recompute cleanly
+      if (!qasmToSim) return { summary: null, error: null };
       void runNonce;
       try {
-        const out = simulateQasmStatevector(artifact.code);
+        const out = simulateQasmStatevector(qasmToSim);
         const ranked: Array<{ idx: number; p: number }> = [];
-        for (let i = 0; i < out.probs.length; i++) {
+        for (let i = 0; i < out.probs.length; i += 1) {
           const p = out.probs[i];
           if (p > 1e-4) ranked.push({ idx: i, p });
         }
@@ -138,7 +142,7 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
           error: err instanceof Error ? err.message : 'Unable to simulate OpenQASM snippet.',
         };
       }
-    }, [artifact.code, artifact.kind, runNonce]);
+    }, [qasmToSim, runNonce]);
 
     const leanDeclarations = useMemo(() => {
       if (artifact.kind !== 'lean') return [];
@@ -158,40 +162,10 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
       window.setTimeout(() => setCopied(false), 1800);
     };
 
-    const handleQueueBatch = () => {
-      if (artifact.kind !== 'qasm') return;
-      jepaFunctionBus.enqueueBatchSubcircuits([
-        {
-          id: `chat_split_${Date.now().toString(36)}`,
-          label: artifact.title,
-          source: 'custom',
-          qasmSource: artifact.code,
-          createdAtMs: Date.now(),
-        },
-      ]);
-      setQueuedBatch(true);
-      window.setTimeout(() => setQueuedBatch(false), 2400);
-    };
-
-    const handleRunMpc = async () => {
-      if (mpcBusy) return;
-      setMpcBusy(true);
-      try {
-        const plan = await jepaFunctionBus.runDeterministicMpcPlan();
-        setMpcNote(
-          `MPC 8×8 · ${plan.bestCandidate.label} (−${plan.bestCandidate.energyDropPct}% · IBP ${
-            plan.bestCandidate.ibpVerified ? 'verified' : 'clamped'
-          })`,
-        );
-      } finally {
-        setMpcBusy(false);
-      }
-    };
-
     const handleSaveDossier = async () => {
       await experimentDossierStore.captureCurrentDossier({
         title: artifact.kind === 'lean' ? `Proof · ${artifact.title}` : artifact.title,
-        qasmSource: artifact.kind === 'qasm' ? artifact.code : undefined,
+        qasmSource: qasmToSim ?? undefined,
         sourceStudio: 'chat',
         leanWitnessStatus: artifact.kind === 'lean' ? `Lean 4 · ${artifact.title}` : undefined,
         tags: ['chat_artifact_pane'],
@@ -202,6 +176,14 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
 
     const codeLines = useMemo(() => artifact.code.split('\n'), [artifact.code]);
 
+    useEffect(() => {
+      const handleEsc = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') onClose();
+      };
+      window.addEventListener('keydown', handleEsc);
+      return () => window.removeEventListener('keydown', handleEsc);
+    }, [onClose]);
+
     return (
       <>
         <div
@@ -210,13 +192,15 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
           aria-hidden="true"
         />
         <aside
-          aria-label="Live Artifact Preview"
+          aria-label="Live Result Preview"
           className="fixed inset-y-0 right-0 z-50 flex w-[92vw] max-w-[420px] flex-col border-l border-white/[0.08] bg-[#13151A] shadow-2xl lg:static lg:z-auto lg:w-[360px] xl:w-[410px] lg:shrink-0 lg:shadow-none"
         >
           {/* Header */}
           <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] px-3">
             <div className="flex min-w-0 items-center gap-2">
-              {artifact.kind === 'qasm' ? (
+              {artifact.kind === 'mesh' ? (
+                <Network className="h-3.5 w-3.5 shrink-0 text-[#ff7a3d]" />
+              ) : artifact.kind === 'qasm' ? (
                 <Cpu className="h-3.5 w-3.5 shrink-0 text-[#ff7a3d]" />
               ) : (
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
@@ -248,15 +232,15 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
                       : 'text-[#8E93A4] hover:text-white'
                   }`}
                 >
-                  Code
+                  Source
                 </button>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                title="Close artifact preview"
-                aria-label="Close artifact preview"
-                className="flex h-7 w-7 items-center justify-center rounded-[8px] text-[#8E93A4] transition-colors hover:bg-white/[0.06] hover:text-white"
+                title="Close preview (Esc)"
+                aria-label="Close preview"
+                className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-[8px] text-[#8E93A4] transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -265,6 +249,112 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
 
           {/* Body */}
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-3">
+            {activeView === 'preview' && artifact.kind === 'mesh' && artifact.meshQuote && (
+              <>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  <div className="rounded-[9px] border border-white/[0.08] bg-[#0E1016] px-2 py-1.5">
+                    <div className="text-[10px] text-[#7E8494]">QPUs</div>
+                    <div className="font-mono text-[13px] font-semibold tabular-nums text-white">
+                      {artifact.meshQuote.nodes.length}
+                    </div>
+                  </div>
+                  <div className="rounded-[9px] border border-white/[0.08] bg-[#0E1016] px-2 py-1.5">
+                    <div className="text-[10px] text-[#7E8494]">Qubits</div>
+                    <div className="font-mono text-[13px] font-semibold tabular-nums text-white">
+                      {artifact.meshQuote.totalPhysicalQubits}Q
+                    </div>
+                  </div>
+                  <div className="rounded-[9px] border border-white/[0.08] bg-[#0E1016] px-2 py-1.5">
+                    <div className="text-[10px] text-[#7E8494]">$/Shot</div>
+                    <div className="font-mono text-[12px] font-semibold tabular-nums text-emerald-300">
+                      {formatPricePerShot(artifact.meshQuote.blendedPricePerShotUsd)}
+                    </div>
+                  </div>
+                  <div className="rounded-[9px] border border-white/[0.08] bg-[#0E1016] px-2 py-1.5">
+                    <div className="text-[10px] text-[#7E8494]">Total</div>
+                    <div className="font-mono text-[13px] font-semibold tabular-nums text-white">
+                      ${artifact.meshQuote.totalRunUsd.toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-[10px] border border-white/[0.08] bg-[#0E1016] p-2.5 space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-[#D6D9E2]">QPU Mesh Allocation</span>
+                    <span className="font-mono text-[10.5px] tabular-nums text-[#8E93A4]">
+                      {artifact.meshQuote.shots.toLocaleString('en-US')} shots · {artifact.meshQuote.avgTwoQubitFidelityPct}% 2Q
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {artifact.meshQuote.nodes.map((node) => (
+                      <div key={node.system.id} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                          <span className="truncate font-medium text-white">{node.system.name}</span>
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-emerald-300">
+                            {formatPricePerShot(node.pricePerShotUsd)}/sh
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#181B23]">
+                            <div
+                              className="h-full rounded-full bg-[#ff4d00]"
+                              style={{ width: `${Math.max(8, node.shotSharePct)}%` }}
+                            />
+                          </div>
+                          <span className="w-16 shrink-0 text-right font-mono text-[10.5px] tabular-nums text-[#8E93A4]">
+                            {node.shotSharePct}% · ${node.subtotalUsd.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-[#7E8494]">
+                          {node.role} · {node.system.physicalQubits}Q · {node.system.connectivity}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-white/[0.06] pt-2 font-mono text-[10.5px] tabular-nums text-[#8E93A4]">
+                    <span>75% QPU API: ${artifact.meshQuote.qpuApiPayout75Usd.toFixed(2)}</span>
+                    <span>25% Platform: ${artifact.meshQuote.platformCut25Usd.toFixed(2)}</span>
+                  </div>
+                </div>
+
+                {simComputation.summary && (
+                  <div className="rounded-[10px] border border-white/[0.08] bg-[#0E1016] p-2.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-[#D6D9E2]">
+                        Circuit Statevector ({simComputation.summary.numQubits}Q)
+                      </span>
+                      <span className="font-mono text-[10.5px] tabular-nums text-emerald-300">
+                        ⟨Z⟩ {simComputation.summary.expectationZ.toFixed(3)}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {simComputation.summary.topStates.slice(0, 6).map((st) => (
+                        <div
+                          key={st.bitstring}
+                          className="flex items-center gap-2 font-mono text-[11px] tabular-nums"
+                        >
+                          <span className="w-14 shrink-0 font-semibold text-[#E8EBF2]">
+                            |{st.bitstring}⟩
+                          </span>
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#181B23]">
+                            <div
+                              className="h-full rounded-full bg-[#ff4d00]"
+                              style={{ width: `${Math.min(100, Math.max(4, st.probPct))}%` }}
+                            />
+                          </div>
+                          <span className="w-11 shrink-0 text-right text-[#9BA1B0]">
+                            {st.probPct.toFixed(1)}%
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
             {activeView === 'preview' && artifact.kind === 'qasm' && (
               <>
                 {simComputation.error ? (
@@ -275,25 +365,25 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
                   <>
                     <div className="grid grid-cols-4 gap-1.5">
                       <div className="rounded-[9px] border border-white/[0.08] bg-[#0E1016] px-2 py-1.5">
-                        <div className="font-mono text-[9.5px] uppercase text-[#7E8494]">Qubits</div>
+                        <div className="text-[10px] text-[#7E8494]">Qubits</div>
                         <div className="font-mono text-[13px] font-semibold tabular-nums text-white">
                           {simComputation.summary.numQubits}Q
                         </div>
                       </div>
                       <div className="rounded-[9px] border border-white/[0.08] bg-[#0E1016] px-2 py-1.5">
-                        <div className="font-mono text-[9.5px] uppercase text-[#7E8494]">Gates</div>
+                        <div className="text-[10px] text-[#7E8494]">Gates</div>
                         <div className="font-mono text-[13px] font-semibold tabular-nums text-white">
                           {simComputation.summary.gateCount}
                         </div>
                       </div>
                       <div className="rounded-[9px] border border-white/[0.08] bg-[#0E1016] px-2 py-1.5">
-                        <div className="font-mono text-[9.5px] uppercase text-[#7E8494]">Depth</div>
+                        <div className="text-[10px] text-[#7E8494]">Depth</div>
                         <div className="font-mono text-[13px] font-semibold tabular-nums text-white">
                           {simComputation.summary.depth}
                         </div>
                       </div>
                       <div className="rounded-[9px] border border-white/[0.08] bg-[#0E1016] px-2 py-1.5">
-                        <div className="font-mono text-[9.5px] uppercase text-[#7E8494]">⟨Z⟩</div>
+                        <div className="text-[10px] text-[#7E8494]">⟨Z⟩</div>
                         <div className="font-mono text-[13px] font-semibold tabular-nums text-emerald-300">
                           {simComputation.summary.expectationZ.toFixed(3)}
                         </div>
@@ -302,13 +392,12 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
 
                     <div className="rounded-[10px] border border-white/[0.08] bg-[#0E1016] p-2.5">
                       <div className="mb-2 flex items-center justify-between">
-                        <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#8E93A4]">
+                        <span className="text-[11px] font-medium text-[#D6D9E2]">
                           Statevector Distribution
                         </span>
                         <button
                           type="button"
                           onClick={() => setRunNonce((n) => n + 1)}
-                          title="Re-run statevector simulation"
                           className="inline-flex items-center gap-1 rounded-[6px] border border-white/[0.08] bg-[#181B23] px-2 py-0.5 font-mono text-[10px] text-[#D6D9E2] transition-colors hover:border-[#ff4d00]/50 hover:text-white"
                         >
                           <Play className="h-2.5 w-2.5 text-[#ff7a3d]" />
@@ -327,7 +416,7 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
                             </span>
                             <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#181B23]">
                               <div
-                                className="h-full rounded-full bg-gradient-to-r from-[#ff4d00] to-[#ff874d]"
+                                className="h-full rounded-full bg-[#ff4d00]"
                                 style={{ width: `${Math.min(100, Math.max(4, st.probPct))}%` }}
                               />
                             </div>
@@ -337,40 +426,6 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
                           </div>
                         ))}
                       </div>
-
-                      {simComputation.summary.warnings.length > 0 && (
-                        <div className="mt-2.5 border-t border-white/[0.08] pt-2 font-mono text-[10px] text-amber-300/90">
-                          {simComputation.summary.warnings[0]}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="rounded-[10px] border border-white/[0.08] bg-[#0E1016] p-2.5">
-                      <div className="mb-1.5 flex items-center justify-between">
-                        <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#8E93A4]">
-                          OpenQASM Source ({codeLines.length} lines)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleCopyCode}
-                          className="inline-flex items-center gap-1 rounded-[6px] border border-white/[0.08] bg-[#181B23] px-2 py-0.5 font-mono text-[10px] text-[#D6D9E2] transition-colors hover:text-white"
-                        >
-                          {copied ? (
-                            <>
-                              <Check className="h-2.5 w-2.5 text-emerald-400" />
-                              <span className="text-emerald-300">Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-2.5 w-2.5 text-[#8E93A4]" />
-                              <span>Copy</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      <pre className="max-h-48 overflow-auto font-mono text-[11px] leading-relaxed text-[#D6D9E2]">
-                        {artifact.code}
-                      </pre>
                     </div>
                   </>
                 ) : null}
@@ -378,71 +433,44 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
             )}
 
             {activeView === 'preview' && artifact.kind === 'lean' && (
-              <>
-                <div className="rounded-[10px] border border-white/[0.08] bg-[#0E1016] p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-emerald-400">
-                      Formal Lean 4 Witness
-                    </span>
-                    <span className="font-mono text-[10px] text-[#8E93A4]">
-                      {codeLines.length} lines
-                    </span>
-                  </div>
-                  <div className="font-mono text-[12px] font-semibold text-white">
-                    {artifact.title}
-                  </div>
-                  {leanDeclarations.length > 0 && (
-                    <div className="space-y-1 border-t border-white/[0.08] pt-2">
-                      {leanDeclarations.map((decl) => (
-                        <div
-                          key={`${decl.kind}-${decl.name}`}
-                          className="flex items-center gap-2 font-mono text-[11px]"
-                        >
-                          <span className="rounded bg-[#181B23] px-1.5 py-0.5 text-[10px] text-emerald-300">
-                            {decl.kind}
-                          </span>
-                          <span className="truncate text-[#E8EBF2]">{decl.name}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+              <div className="rounded-[10px] border border-white/[0.08] bg-[#0E1016] p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-emerald-400">
+                    Formal Lean 4 Witness
+                  </span>
+                  <span className="font-mono text-[10.5px] text-[#8E93A4]">
+                    {codeLines.length} lines
+                  </span>
                 </div>
-
-                <div className="rounded-[10px] border border-white/[0.08] bg-[#0E1016] p-2.5">
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#8E93A4]">
-                      Proof Source
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyCode}
-                      className="inline-flex items-center gap-1 rounded-[6px] border border-white/[0.08] bg-[#181B23] px-2 py-0.5 font-mono text-[10px] text-[#D6D9E2] hover:text-white"
-                    >
-                      {copied ? (
-                        <>
-                          <Check className="h-2.5 w-2.5 text-emerald-400" />
-                          <span className="text-emerald-300">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-2.5 w-2.5 text-[#8E93A4]" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <pre className="max-h-72 overflow-auto font-mono text-[11px] leading-relaxed text-[#D6D9E2]">
-                    {artifact.code}
-                  </pre>
+                <div className="font-mono text-[12px] font-semibold text-white">
+                  {artifact.title}
                 </div>
-              </>
+                {leanDeclarations.length > 0 && (
+                  <div className="space-y-1 border-t border-white/[0.08] pt-2">
+                    {leanDeclarations.map((decl) => (
+                      <div
+                        key={`${decl.kind}-${decl.name}`}
+                        className="flex items-center gap-2 font-mono text-[11px]"
+                      >
+                        <span className="text-emerald-300">{decl.kind}</span>
+                        <span className="truncate text-[#E8EBF2]">{decl.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
 
             {activeView === 'code' && (
               <div className="rounded-[10px] border border-white/[0.08] bg-[#0E1016] p-2.5">
                 <div className="mb-2 flex items-center justify-between border-b border-white/[0.08] pb-2">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#8E93A4]">
-                    {artifact.kind === 'qasm' ? 'OpenQASM 3.0' : 'Lean 4'} · {codeLines.length} lines
+                  <span className="font-mono text-[10.5px] text-[#8E93A4]">
+                    {artifact.kind === 'qasm'
+                      ? 'OpenQASM 3.0'
+                      : artifact.kind === 'mesh'
+                        ? 'Mesh Spec'
+                        : 'Lean 4'}{' '}
+                    · {codeLines.length} lines
                   </span>
                   <button
                     type="button"
@@ -474,76 +502,39 @@ export const ChatArtifactSplitPane: React.FC<ChatArtifactSplitPaneProps> = React
                 </div>
               </div>
             )}
-
-            {mpcNote && (
-              <div className="rounded-[9px] border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[10.5px] text-emerald-300">
-                {mpcNote}
-              </div>
-            )}
           </div>
 
-          {/* Compact Action Footer */}
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-white/[0.08] bg-[#101218] px-3 py-2">
-            {artifact.kind === 'qasm' && onLoadQasmToComposer ? (
+          {/* Clean Footer */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] bg-[#101218] px-3 py-2">
+            {artifact.kind === 'lean' ? (
               <button
                 type="button"
-                onClick={() => {
-                  onLoadQasmToComposer(artifact.code, true);
-                  onNavigateTab('compiler');
-                }}
-                className="wb-orange-cta inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[11px] font-semibold text-white"
+                onClick={() => onNavigateTab('audit')}
+                className="wb-orange-cta inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[11px] font-semibold text-white whitespace-nowrap"
               >
-                <Code2 className="h-3 w-3" />
-                <span>Compiler</span>
+                <ShieldCheck className="h-3 w-3" />
+                <span>Open Agents & Proof</span>
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() => onNavigateTab('audit')}
-                className="wb-orange-cta inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[11px] font-semibold text-white"
+                onClick={() => {
+                  if (qasmToSim && onLoadQasmToComposer) {
+                    onLoadQasmToComposer(qasmToSim, true);
+                  }
+                  onNavigateTab(artifact.kind === 'qasm' ? 'compiler' : 'qpus');
+                }}
+                className="wb-orange-cta inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[11px] font-semibold text-white whitespace-nowrap"
               >
-                <ShieldCheck className="h-3 w-3" />
-                <span>Proofs</span>
+                <Code2 className="h-3 w-3" />
+                <span>Open Quantum Compute</span>
               </button>
             )}
-
-            {artifact.kind === 'qasm' && (
-              <button
-                type="button"
-                onClick={handleQueueBatch}
-                title="Enqueue subcircuit into Batch QIR"
-                className="inline-flex h-7 items-center gap-1 rounded-[8px] border border-white/[0.1] bg-[#181B23] px-2 text-[11px] font-medium text-[#D6D9E2] transition-colors hover:border-white/[0.2] hover:text-white"
-              >
-                {queuedBatch ? (
-                  <>
-                    <Check className="h-3 w-3 text-emerald-400" />
-                    <span className="text-emerald-300">Queued</span>
-                  </>
-                ) : (
-                  <>
-                    <Layers className="h-3 w-3 text-[#8E93A4]" />
-                    <span>Batch</span>
-                  </>
-                )}
-              </button>
-            )}
-
-            <button
-              type="button"
-              disabled={mpcBusy}
-              onClick={() => void handleRunMpc()}
-              title="Run deterministic 8x8 JEPA MPC rollout"
-              className="inline-flex h-7 items-center gap-1 rounded-[8px] border border-white/[0.1] bg-[#181B23] px-2 text-[11px] font-medium text-[#D6D9E2] transition-colors hover:border-emerald-400/45 hover:text-white disabled:opacity-50"
-            >
-              <Sparkles className={`h-3 w-3 text-emerald-400 ${mpcBusy ? 'animate-spin' : ''}`} />
-              <span>MPC</span>
-            </button>
 
             <button
               type="button"
               onClick={() => void handleSaveDossier()}
-              title="Save experiment dossier snapshot"
-              className="ml-auto inline-flex h-7 items-center gap-1 rounded-[8px] border border-white/[0.1] bg-[#181B23] px-2 text-[11px] font-medium text-[#D6D9E2] transition-colors hover:border-white/[0.2] hover:text-white"
+              className="inline-flex h-7 items-center gap-1 rounded-[8px] border border-white/[0.1] bg-[#181B23] px-2.5 text-[11px] font-medium text-[#D6D9E2] transition-colors hover:border-white/[0.2] hover:text-white whitespace-nowrap"
             >
               {savedDossier ? (
                 <>

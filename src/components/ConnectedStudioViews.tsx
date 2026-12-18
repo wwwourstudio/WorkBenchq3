@@ -31,22 +31,12 @@ import {
   QPU_SYSTEM_BY_ID,
   solveJepaProblemToMesh,
 } from '../engine/qpuCatalogAndPricing';
-import { evaluateLeanVerificationSuite, leanSuiteLabel } from '../engine/leanSpecs';
-import { ivlExpQ15 } from '../engine/formalMath';
 import { buildApiHeaders } from '../lib/authHeaders';
-import { getWorkbenchSessionId } from '../lib/sessionId';
 import { TopBar } from './TopBar';
 import { PageSkeleton } from './PageSkeletons';
-import { WorkspaceToolbar } from './WorkspaceToolbar';
-import { AgentsProofStudio, type AgentsProofTab } from './AgentsProofStudio';
 import type { AuditSubTab } from './AuditStressView';
 import { importWithReload, isChunkLoadError } from '../lib/chunkReload.ts';
-import { FlywheelStrip } from './neural/FlywheelStrip';
-import { hubTotals, useKernelHub } from '../services/useKernelHub.ts';
-import { runKernelTests } from '../engine/kernelTests.ts';
-import { requestNeuralWorkspace } from '../lib/neuralWorkspaceBus.ts';
 import type { LocalChatMessage } from './ChatFirstView';
-import type { ImportedMeshTelemetrySignal } from './FtqcBackwardsPanel';
 import type { JepaAssistantTurn, ProbeTelemetryResult } from './QuantumHardwareView';
 import type {
   ArchitectureSolution,
@@ -78,9 +68,6 @@ const KnowledgeStudioView = lazy(() =>
   retryImport(() =>
     import('./KnowledgeStudioView').then((m) => ({ default: m.KnowledgeStudioView })),
   ),
-);
-const LeanWikiView = lazy(() =>
-  retryImport(() => import('./LeanWikiView').then((m) => ({ default: m.LeanWikiView }))),
 );
 const ViewportView = lazy(() =>
   retryImport(() => import('./ViewportView').then((m) => ({ default: m.ViewportView }))),
@@ -146,12 +133,14 @@ export const ConnectedTopBar: React.FC<{
   const localFleetNodes = useSimSelector((s) => s.localFleetNodes);
   const fleetNodes = activeMesh ? meshNodes : localFleetNodes;
   const connectedQpuCount = fleetNodes.filter((n) => n.status === 'synced').length;
+  const totalFleetQubits = fleetNodes.reduce((sum, n) => sum + (n.qubitCapacity || 0), 0);
 
   return (
     <TopBar
       onSelectTab={onSelectTab}
       hasConnectedQpu={fleetNodes.length > 0}
       connectedQpuCount={connectedQpuCount}
+      totalFleetQubits={totalFleetQubits}
       onOpenQpuConnect={onOpenQpuConnect}
       onOpenMeshSync={onOpenMeshSync}
       userProfile={userProfile}
@@ -161,62 +150,6 @@ export const ConnectedTopBar: React.FC<{
       onOpenPricing={onOpenPricing}
       onOpenAgentArmy={onOpenAgentArmy}
       centerSlot={centerSlot}
-    />
-  );
-};
-
-export const ConnectedWorkspaceToolbar: React.FC<{
-  activeMesh: QuantumMeshDoc | null;
-  meshNodes: ConnectedQpuNode[];
-  viewMode3D: boolean;
-  onToggleViewMode: () => void;
-  onOpenCommandPalette: () => void;
-  onOpenQpuConnect: () => void;
-  onOpenMeshSync: () => void;
-  userProfile: UserProfileDoc | null;
-}> = ({
-  activeMesh,
-  meshNodes,
-  viewMode3D,
-  onToggleViewMode,
-  onOpenCommandPalette,
-  onOpenQpuConnect,
-  onOpenMeshSync,
-  userProfile,
-}) => {
-  const slice = useSimSelector(
-    (s) => ({
-      backend: s.backend,
-      forceCpu: s.forceCpu,
-      isPlaying: s.isPlaying,
-      envelope: s.envelope,
-      latestReport: s.latestReport,
-      localFleetNodes: s.localFleetNodes,
-    }),
-    shallowEqualObject,
-  );
-  const fleetNodes = activeMesh ? meshNodes : slice.localFleetNodes;
-
-  return (
-    <WorkspaceToolbar
-      backend={slice.backend}
-      forceCpu={slice.forceCpu}
-      onToggleForceCpu={simulationStore.toggleForceCpu}
-      isPlaying={slice.isPlaying}
-      onTogglePlay={simulationStore.togglePlay}
-      onStepOnce={() => void simulationStore.executeSingleTick()}
-      onReset={simulationStore.resetStream}
-      envelope={slice.envelope}
-      onApplyPreset={simulationStore.applyPreset}
-      onChangeBatchWindow={(w) => simulationStore.updateEnvelope({ batchWindowTicks: w })}
-      viewMode3D={viewMode3D}
-      onToggleViewMode={onToggleViewMode}
-      latestReport={slice.latestReport}
-      onOpenCommandPalette={onOpenCommandPalette}
-      fleetNodes={fleetNodes}
-      onOpenQpuConnect={onOpenQpuConnect}
-      onOpenMeshSync={onOpenMeshSync}
-      onExportBundle={() => simulationStore.exportFullBundle(userProfile)}
     />
   );
 };
@@ -243,6 +176,7 @@ export const ConnectedKnowledgeStudioTab: React.FC<{
   onSendGroundedChat: (prompt: string, attachments: ChatKnowledgeAttachment[]) => Promise<void>;
   onStopChatStreaming: () => void;
   onOpenChatWithAttachment: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
+  embeddedInKnowledgeHub?: boolean;
 }> = ({
   userProfile,
   onNavigate,
@@ -265,6 +199,7 @@ export const ConnectedKnowledgeStudioTab: React.FC<{
   onSendGroundedChat,
   onStopChatStreaming,
   onOpenChatWithAttachment,
+  embeddedInKnowledgeHub = false,
 }) => {
   const slice = useSimSelector(
     (s) => ({
@@ -307,6 +242,7 @@ export const ConnectedKnowledgeStudioTab: React.FC<{
         onSendGroundedChat={onSendGroundedChat}
         onStopChatStreaming={onStopChatStreaming}
         onOpenChatWithAttachment={onOpenChatWithAttachment}
+        embeddedInKnowledgeHub={embeddedInKnowledgeHub}
       />
     </Suspense>
   );
@@ -833,108 +769,6 @@ export const ConnectedCompilerTab: React.FC<{
         onDiscussInChat={onDiscussInChat}
       />
     </Suspense>
-  );
-};
-
-export const ConnectedAgentsProofStudio: React.FC<{
-  activeTab: AgentsProofTab;
-  onSelectTab: (tab: NavTab) => void;
-  onQuickRunStress: () => void;
-  releaseCount: number;
-  chainValid: boolean;
-  children: React.ReactNode;
-}> = ({
-  activeTab,
-  onSelectTab,
-  onQuickRunStress,
-  releaseCount,
-  chainValid,
-  children,
-}) => {
-  const slice = useSimSelector(
-    (s) => ({
-      stressRunning: s.stressRunning,
-      stressProgress: s.stressProgress,
-      jepaGeneration: s.agentJepaFabric.generation,
-      surpriseHistory: s.surpriseHistory,
-      envelope: s.envelope,
-      tiles: s.tiles,
-      weightsQ15: s.weightsQ15,
-      sealedWindows: s.sealedWindows,
-      depth: s.solverResult.depth,
-      gateCount: s.solverResult.gateCount,
-    }),
-    shallowEqualObject,
-  );
-
-  const hub = useKernelHub();
-  const totals = useMemo(() => hubTotals(hub), [hub]);
-  const kernelTests = useMemo(() => runKernelTests(hub.kernels, slice.tiles), [hub.kernels, slice.tiles]);
-
-  const leanSummary = useMemo(() => {
-    const bsdInterval = ivlExpQ15(
-      -slice.envelope.epsQ15 / 32768 - 0.04,
-      -slice.envelope.epsQ15 / 32768 + 0.04,
-    );
-    const suite = evaluateLeanVerificationSuite({
-      envelope: slice.envelope,
-      tiles: slice.tiles,
-      weightsQ15: slice.weightsQ15,
-      sealedWindows: slice.sealedWindows,
-      depth: slice.depth,
-      gateCount: slice.gateCount,
-      bsdInterval,
-    });
-    return {
-      label: leanSuiteLabel(suite),
-      allPassed: suite.allPassed,
-    };
-  }, [
-    slice.envelope,
-    slice.tiles,
-    slice.weightsQ15,
-    slice.sealedWindows,
-    slice.depth,
-    slice.gateCount,
-  ]);
-
-  return (
-    <AgentsProofStudio
-      activeTab={activeTab}
-      onSelectTab={onSelectTab}
-      onQuickRunStress={onQuickRunStress}
-      stressRunning={slice.stressRunning}
-      stressProgress={slice.stressProgress}
-      jepaGeneration={slice.jepaGeneration}
-      releaseCount={releaseCount}
-      chainValid={chainValid}
-      leanPassedLabel={leanSummary.label}
-      leanAllPassed={leanSummary.allPassed}
-      flywheel={
-        <FlywheelStrip
-          surpriseHistory={slice.surpriseHistory}
-          candidates={totals.waitingOnDevice}
-          solved={totals.solved}
-          open={totals.open}
-          openBountyCents={totals.openBountyCents}
-          openBountyShotsK={totals.openBountyShotsK}
-          hubOffline={hub.offline}
-          testPassed={kernelTests.passed}
-          testTotal={kernelTests.total}
-          jepaGeneration={slice.jepaGeneration}
-          envelope={slice.envelope}
-          onRunMpcSteer={simulationStore.runFlywheelMpcSteer}
-          onApplyEnvelope={simulationStore.updateEnvelope}
-          onSelectTab={onSelectTab}
-          onOpenKernelTests={() => {
-            requestNeuralWorkspace('guardrails');
-            onSelectTab('neural');
-          }}
-        />
-      }
-    >
-      {children}
-    </AgentsProofStudio>
   );
 };
 
